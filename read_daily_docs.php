@@ -1,249 +1,248 @@
 <?php
-// 2026-12-06 09:11:13
+// 2026-12-07 10:15:12
 
 /* PHP
-Topic: Using PDO for Secure Database Access  
+Topic Name: Prepared Statements using PDO
 
 Explanation:  
-PDO (PHP Data Objects) provides a consistent interface for accessing many different databases.  
-It supports prepared statements, which separate SQL code from data and protect against SQL injection.  
-You can configure error handling to throw exceptions, making debugging easier.  
-Named placeholders improve readability when binding multiple parameters.  
-After executing a statement, PDO can return results in various fetch styles or simply report success.  
+Prepared statements separate SQL code from its data, which prevents SQL injection attacks by sending the query structure to the database first and then binding the user‑supplied values. PDO (PHP Data Objects) provides a unified API for many database engines, making prepared statements easy to use across different systems. When a statement is prepared, the database parses and compiles it once, improving performance for repeated executions. Values are bound to placeholders using bindParam, bindValue, or execute with an array, allowing automatic type handling. Errors can be caught with exceptions, giving clearer debugging information.
 
-Code example with comments:  
+Code Example (with inline comments):
 
 <?php
-// Database connection using PDO
+// Enable PDO exceptions for error handling
 $dsn = 'mysql:host=localhost;dbname=testdb;charset=utf8mb4';
 $username = 'dbuser';
 $password = 'dbpass';
 
 try {
-    // Create PDO instance
-    $pdo = new PDO($dsn, $username, $password);
-    // Throw exceptions on error
-    $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-    
+    // Create a new PDO instance
+    $pdo = new PDO($dsn, $username, $password, [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,   // Throw exceptions on errors
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC // Fetch results as associative arrays
+    ]);
+
     // Prepare an INSERT statement with named placeholders
-    $stmt = $pdo->prepare('INSERT INTO users (email, password_hash) VALUES (:email, :hash)');
-    
-    // Values to insert
-    $email = 'alice@example.com';
-    $hash  = password_hash('secret123', PASSWORD_DEFAULT);
-    
-    // Execute the prepared statement with bound values
-    $stmt->execute([':email' => $email, ':hash' => $hash]);
-    
-    echo 'User added successfully';
+    $stmt = $pdo->prepare(
+        'INSERT INTO users (username, email, created_at) VALUES (:username, :email, NOW())'
+    );
+
+    // Sample data that might come from a form
+    $data = [
+        ':username' => $_POST['username'] ?? 'guest',
+        ':email'    => $_POST['email']    ?? 'guest@example.com'
+    ];
+
+    // Execute the prepared statement with the data array
+    $stmt->execute($data);
+
+    echo 'User added successfully.';
+
 } catch (PDOException $e) {
-    // Handle any connection or query errors
+    // Handle any errors (e.g., connection failure, SQL syntax error)
     echo 'Database error: ' . $e->getMessage();
 }
 ?>
 */
 
 /* Laravel
-Topic: Eloquent Mutators and Accessors  
+Topic: Form Request Validation
 
-Explanation:  
-Mutators allow you to modify attribute values before they are saved to the database, ensuring data consistency and formatting.  
-Accessors let you transform attribute values when you retrieve them, providing a convenient way to present data.  
-Both are defined as methods on your Eloquent model using the getXAttribute and setXAttribute naming conventions.  
-They are useful for tasks such as hashing passwords, formatting dates, or appending custom attributes.  
-Laravel automatically calls these methods during model hydration and persistence, keeping your controllers clean.
+Explanation:
+Form Request Validation is a dedicated class that encapsulates validation logic for incoming HTTP requests. It keeps controller methods clean by moving rules, messages, and authorization checks out of the controller. The class extends Illuminate\Foundation\Http\FormRequest and provides authorize() and rules() methods. You can also define custom error messages and attribute names within the same class. When type‑hinted in a controller method, Laravel automatically runs the validation before the method executes.
 
-Code example:  
-<?php  
-namespace App\Models;  
+Code example:
+<?php
+namespace App\Http\Requests;
 
-use Illuminate\Database\Eloquent\Model;  
+use Illuminate\Foundation\Http\FormRequest;
 
-class User extends Model  
-{  
-    // The attributes that are mass assignable.  
-    protected $fillable = ['name', 'email', 'password'];  
+class StorePostRequest extends FormRequest
+{
+    // Determine if the user is authorized to make this request.
+    public function authorize()
+    {
+        return true; // Adjust authorization logic as needed.
+    }
 
-    // Mutator: automatically hash the password when it is set.  
-    public function setPasswordAttribute($value)  
-    {  
-        $this->attributes['password'] = bcrypt($value); // hash using bcrypt  
-    }  
+    // Define validation rules for the incoming request data.
+    public function rules()
+    {
+        return [
+            'title' => 'required|string|max:255',
+            'body'  => 'required|string',
+            'tags'  => 'array',
+            'tags.*'=> 'integer|exists:tags,id',
+        ];
+    }
 
-    // Accessor: always return the user's name in title case.  
-    public function getNameAttribute($value)  
-    {  
-        return ucwords(strtolower($value)); // convert to Title Case  
-    }  
+    // Optional: customize validation error messages.
+    public function messages()
+    {
+        return [
+            'title.required' => 'Please provide a title for the post.',
+            'body.required'  => 'The post body cannot be empty.',
+        ];
+    }
+}
 
-    // Accessor: append a full_name attribute combining first and last name.  
-    public function getFullNameAttribute()  
-    {  
-        return $this->attributes['first_name'] . ' ' . $this->attributes['last_name']; // virtual attribute  
-    }  
+<?php
+namespace App\Http\Controllers;
 
-    // Ensure the appended attribute is included in array/JSON representations.  
-    protected $appends = ['full_name'];  
-}  
+use App\Http\Requests\StorePostRequest;
+use App\Models\Post;
 
-// Usage in a controller or elsewhere:  
-$user = new User();  
-$user->name = 'jANE doe';      // Mutator will store "Jane Doe" after accessor runs on retrieval  
-$user->password = 'secret123'; // Mutator hashes the password before saving  
-$user->first_name = 'Jane';  
-$user->last_name = 'Doe';  
-$user->save();  
+class PostController extends Controller
+{
+    // Store a new post using the validated data from StorePostRequest.
+    public function store(StorePostRequest $request)
+    {
+        // At this point the request has passed validation.
+        $validatedData = $request->validated();
 
-echo $user->name;      // Outputs: Jane Doe (title case)  
-echo $user->full_name; // Outputs: Jane Doe (appended accessor)  
+        // Create the post using mass assignment.
+        $post = Post::create($validatedData);
+
+        // Redirect to the newly created post's detail page.
+        return redirect()->route('posts.show', $post);
+    }
+}
 */
 
 /* MySQL
-Topic: Common Table Expressions (CTEs) and Recursive Queries
+Topic: Recursive Common Table Expressions (CTEs)
 
-Explanation:
-A Common Table Expression (CTE) is a temporary result set that you can reference within a SELECT, INSERT, UPDATE, or DELETE statement. It is defined using the WITH clause and can improve readability by breaking complex queries into logical building blocks. CTEs can be recursive, allowing you to perform hierarchical or tree‑structured queries such as traversing organization charts or folder structures. The recursive part consists of an anchor member (base case) and a recursive member that references the CTE itself. Recursive CTEs continue to execute until the result set stops growing, which must be controlled to avoid infinite loops.
+Explanation:  
+Recursive CTEs allow you to define a temporary result set that references itself, enabling hierarchical or tree‑like data traversal directly in a single query.  
+They consist of an anchor member (the base case) and a recursive member that repeatedly references the CTE until a termination condition is met.  
+MySQL 8.0+ supports the WITH RECURSIVE clause, making it possible to generate sequences, parse organization charts, or calculate aggregates across parent‑child relationships without procedural code.  
+The recursion depth is limited by the max_execution_time and the system variable cte_max_recursion_depth (default 1000) to prevent infinite loops.  
+Recursive CTEs can be combined with other SELECT features such as JOIN, ORDER BY, and LIMIT for flexible result shaping.
 
-Code Example (MySQL 8.0+):
--- Create a sample table representing an employee hierarchy
-CREATE TABLE employees (
-    emp_id INT PRIMARY KEY,
-    emp_name VARCHAR(50),
-    manager_id INT NULL   -- NULL for top‑level manager
-);
-
--- Insert sample data
-INSERT INTO employees (emp_id, emp_name, manager_id) VALUES
-(1, 'Alice', NULL),   -- CEO
-(2, 'Bob', 1),
-(3, 'Carol', 1),
-(4, 'Dave', 2),
-(5, 'Eve', 2),
-(6, 'Frank', 4);
-
--- Recursive CTE to list all subordinates of a given manager (e.g., manager_id = 1)
-WITH RECURSIVE subordinates AS (
-    -- Anchor member: start with the direct reports of the chosen manager
-    SELECT emp_id, emp_name, manager_id, 1 AS level
+Code example (generating a simple employee hierarchy):
+-- Anchor member: select top‑level managers (no manager_id)
+WITH RECURSIVE emp_hierarchy AS (
+    SELECT 
+        employee_id,
+        employee_name,
+        manager_id,
+        1 AS level
     FROM employees
-    WHERE manager_id = 1
+    WHERE manager_id IS NULL
 
     UNION ALL
 
-    -- Recursive member: find employees whose manager is in the current result set
-    SELECT e.emp_id, e.emp_name, e.manager_id, s.level + 1
+    -- Recursive member: join children to their parent rows
+    SELECT 
+        e.employee_id,
+        e.employee_name,
+        e.manager_id,
+        eh.level + 1 AS level
     FROM employees e
-    INNER JOIN subordinates s ON e.manager_id = s.emp_id
+    INNER JOIN emp_hierarchy eh
+        ON e.manager_id = eh.employee_id
 )
-SELECT emp_id, emp_name, manager_id, level
-FROM subordinates
-ORDER BY level, emp_id;
-
--- The query returns:
--- emp_id | emp_name | manager_id | level
---   2    | Bob      |     1      | 1
---   3    | Carol    |     1      | 1
---   4    | Dave     |     2      | 2
---   5    | Eve      |     2      | 2
---   6    | Frank    |     4      | 3
-
--- The CTE 'subordinates' builds the hierarchy step by step, assigning a depth level to each employee.
+SELECT 
+    employee_id,
+    employee_name,
+    manager_id,
+    level
+FROM emp_hierarchy
+ORDER BY level, manager_id;
 */
 
 /* JavaScript
-Topic: Closures in JavaScript  
+Topic: JavaScript Closures  
 
 Explanation:  
-A closure is a function that retains access to its lexical scope even after the outer function has finished executing.  
-It allows inner functions to remember and use variables from the outer function’s environment.  
-Closures are useful for data encapsulation, creating private variables, and implementing function factories.  
-Because the inner function holds a reference to the outer variables, they are not garbage‑collected while the closure exists.  
-Understanding closures helps avoid common pitfalls such as unintended memory retention or stale variable values.
+- A closure is a function that retains access to its lexical scope even when that function is executed outside its original context.  
+- It allows inner functions to remember variables from the outer (enclosing) function after the outer function has finished running.  
+- Closures are created every time a function is created, enabling private variables and data encapsulation.  
+- They are heavily used in callbacks, event handlers, and functional programming patterns.  
+- Understanding closures helps avoid common pitfalls like unintentionally sharing mutable state across calls.  
 
-Code example with comments:  
-function createCounter(initialValue) {  
-    let count = initialValue;            // private variable, not accessible from outside  
-      
-    return function() {                 // this inner function forms a closure  
-        count += 1;                      // it can read and modify 'count' from the outer scope  
-        return count;                    // returns the updated value  
-    };  
-}  
+Code example (with comments):  
 
-const counter = createCounter(5); // counter is now a function that remembers 'count'  
+function createCounter(start) {            // outer function, receives initial value
+    let count = start;                     // private variable, not accessible from outside
+    return function () {                  // inner function forms a closure over 'count'
+        count += 1;                        // modifies the captured variable
+        console.log('Current count:', count);
+    };
+}                                          // end of createCounter
 
-console.log(counter()); // 6  
-console.log(counter()); // 7  
-console.log(counter()); // 8  
+const counterA = createCounter(0);         // creates a new closure with its own 'count'
+const counterB = createCounter(10);        // another independent closure
 
-// Even though createCounter has finished, the inner function still has access to 'count' because of the closure.
+counterA(); // Current count: 1               // each call updates its own private 'count'
+counterA(); // Current count: 2
+counterB(); // Current count: 11
+counterA(); // Current count: 3               // counterA's state is preserved separately
+counterB(); // Current count: 12  
 */
 
 /* AI
-Prompt Engineering for Few‑Shot Learning with the OpenAI API  
-This topic explores how to craft prompts that guide large language models to perform specific tasks with only a few examples provided. By structuring the input as a clear instruction followed by labeled demonstrations, the model can infer the pattern and apply it to new queries. Effective prompt design balances brevity, context, and explicit formatting to reduce ambiguity. Few‑shot prompts are especially useful when no fine‑tuning data is available but the desired behavior is well‑defined. The technique can be applied to classification, transformation, or generation tasks across many domains.  
+Topic: Few‑Shot Prompt Engineering with OpenAI’s Chat Completion API  
 
-# Example: Python code using the OpenAI ChatCompletion endpoint to classify sentiment with a three‑shot prompt  
+Explanation:  
+Few‑shot prompting supplies the model with a small number of example input‑output pairs inside the prompt, guiding it to produce responses in the desired format. This technique works well for tasks like data extraction, code generation, or style transfer without any fine‑tuning. By carefully selecting representative examples and using clear separators, the model can infer the pattern and apply it to new inputs. The approach is lightweight, requires only API calls, and can be iterated quickly during development. It is especially useful for programmers who need custom behavior from a general‑purpose LLM.
 
-import os  
-import json  
-import openai  
+Code example (Python, using the openai library):
 
-# Load your OpenAI API key from an environment variable  
-openai.api_key = os.getenv("OPENAI_API_KEY")  
+import os
+import openai
 
-def classify_sentiment(text):  
-    # Construct a few‑shot prompt that teaches the model how to label sentiment  
-    prompt = [  
-        {  
-            "role": "system",  
-            "content": "You are a helpful assistant that classifies the sentiment of a short sentence as Positive, Negative, or Neutral."  
-        },  
-        {  
-            "role": "user",  
-            "content": "Sentence: I love the new design of the app.\nSentiment: Positive"  
-        },  
-        {  
-            "role": "assistant",  
-            "content": ""  # model's response to the first example (ignored)  
-        },  
-        {  
-            "role": "user",  
-            "content": "Sentence: The update crashed my phone.\nSentiment: Negative"  
-        },  
-        {  
-            "role": "assistant",  
-            "content": ""  
-        },  
-        {  
-            "role": "user",  
-            "content": "Sentence: It works as expected.\nSentiment: Neutral"  
-        },  
-        {  
-            "role": "assistant",  
-            "content": ""  
-        },  
-        {  
-            "role": "user",  
-            "content": f"Sentence: {text}\\nSentiment:"  
-        }  
-    ]  
+# Load your API key from an environment variable for security
+openai.api_key = os.getenv("OPENAI_API_KEY")
 
-    # Call the ChatCompletion API with the assembled messages  
-    response = openai.ChatCompletion.create(  
-        model="gpt-4o-mini",          # choose a suitable model for low‑latency inference  
-        messages=prompt,  
-        temperature=0.0               # deterministic output for classification tasks  
-    )  
+def extract_entities(text):
+    """
+    Uses a few‑shot prompt to extract person and location names from a given sentence.
+    Returns a dictionary with two lists: persons and locations.
+    """
+    # Few‑shot examples showing the desired output format
+    system_prompt = (
+        "You are an assistant that extracts named entities from text. "
+        "Return the result as a JSON object with two arrays: \"persons\" and \"locations\"."
+    )
+    user_prompt = f"""Extract the entities from the following sentences.
 
-    # Extract and return the model's sentiment label  
-    sentiment = response.choices[0].message.content.strip()  
-    return sentiment  
+Example 1:
+Text: "Alice visited Paris last summer."
+Answer: {{ "persons": ["Alice"], "locations": ["Paris"] }}
 
-# Example usage  
-if __name__ == "__main__":  
-    test_sentence = "The customer support was surprisingly helpful."  
-    print(f"Input: {test_sentence}")  
-    print("Predicted Sentiment:", classify_sentiment(test_sentence))  
+Example 2:
+Text: "Bob and Carol traveled from New York to Berlin."
+Answer: {{ "persons": ["Bob", "Carol"], "locations": ["New York", "Berlin"] }}
+
+Now extract the entities from this sentence:
+Text: "{text}"
+Answer:"""
+
+    response = openai.ChatCompletion.create(
+        model="gpt-4o-mini",            # choose a model that supports chat completions
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt}
+        ],
+        temperature=0.0,                # deterministic output for extraction tasks
+        max_tokens=150
+    )
+
+    # The model returns the JSON string in the 'content' field
+    answer = response.choices[0].message.content.strip()
+    try:
+        # Convert the string to a Python dict safely
+        import json
+        return json.loads(answer)
+    except json.JSONDecodeError:
+        # Fallback: return raw text if parsing fails
+        return {"error": "Invalid JSON", "raw_output": answer}
+
+# Example usage
+if __name__ == "__main__":
+    sentence = "Diana and Ethan are planning a trip from Tokyo to Sydney."
+    entities = extract_entities(sentence)
+    print(entities)  # Expected: {'persons': ['Diana', 'Ethan'], 'locations': ['Tokyo', 'Sydney']}
 */
 
