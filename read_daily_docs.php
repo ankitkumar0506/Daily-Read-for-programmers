@@ -1,252 +1,197 @@
 <?php
-// 2026-12-11 16:52:52
+// 2026-12-12 15:52:18
 
 /* PHP
-Topic: PHP Traits – Reusable Method Collections
+Topic: Namespaces in PHP  
 
 Explanation:  
-- Traits allow you to reuse sets of methods across multiple classes without using inheritance.  
-- They help avoid code duplication when different class hierarchies need the same functionality.  
-- A trait can contain properties, methods, and even abstract method definitions.  
-- Classes incorporate a trait using the `use` keyword, and they can resolve method name conflicts with `insteadof` and `as`.  
-- Traits are especially useful for adding common behaviors like logging, serialization, or utility helpers to unrelated classes.
+- Namespaces allow you to group related classes, functions, and constants under a common name, preventing name collisions in large projects or when using third‑party libraries.  
+- They are defined with the `namespace` keyword at the top of a PHP file and affect all code that follows in that file.  
+- To use a class from another namespace you can either import it with the `use` statement or reference it with its fully qualified name.  
+- Namespaces can be nested, creating a hierarchical structure that mirrors directory organization.  
+- Autoloaders (e.g., Composer) often map namespace prefixes to file system paths, making class loading automatic.  
 
-Code Example (with comments):
+Code example (with comments):
+
 <?php
-// Define a trait that provides logging capabilities
-trait LoggerTrait {
-    // Log a message with a timestamp
-    public function log(string $message): void {
-        $time = date('Y-m-d H:i:s');
-        echo "[{$time}] {$message}\n";
+// File: src/Models/User.php
+namespace App\Models;               // Declare the namespace for this class
+
+class User {
+    private $name;
+
+    public function __construct(string $name) {
+        $this->name = $name;        // Initialize the user name
     }
 
-    // Abstract method to specify where the log should be stored
-    abstract protected function getLogDestination(): string;
-}
-
-// First class that uses the LoggerTrait
-class FileWriter {
-    use LoggerTrait;
-
-    // Implement the abstract method required by the trait
-    protected function getLogDestination(): string {
-        return '/var/log/file_writer.log';
-    }
-
-    public function write(string $data): void {
-        // Simulate writing data to a file
-        $this->log("Writing data to file: {$data}");
+    public function getName(): string {
+        return $this->name;         // Return the stored name
     }
 }
 
-// Second class that also uses the LoggerTrait
-class EmailSender {
-    use LoggerTrait;
+// File: src/Controllers/UserController.php
+namespace App\Controllers;          // Different namespace for controller classes
 
-    protected function getLogDestination(): string {
-        return '/var/log/email_sender.log';
-    }
+use App\Models\User;                // Import the User class for easier reference
 
-    public function send(string $to, string $subject): void {
-        // Simulate sending an email
-        $this->log("Sending email to {$to} with subject '{$subject}'");
+class UserController {
+    public function showUser() {
+        $user = new User('Alice');  // Create a User object from the imported class
+        echo $user->getName();      // Output: Alice
     }
 }
 
-// Usage
-$file = new FileWriter();
-$file->write('Sample content');
+// File: index.php (entry point)
+require __DIR__ . '/src/Models/User.php';
+require __DIR__ . '/src/Controllers/UserController.php';
 
-$email = new EmailSender();
-$email->send('user@example.com', 'Welcome'); 
-?>
+use App\Controllers\UserController; // Import the controller
+
+$controller = new UserController(); // Instantiate the controller
+$controller->showUser();            // Calls the method that prints the user name.  
 */
 
 /* Laravel
-Topic Name: Laravel Service Container and Automatic Dependency Injection  
+Laravel Custom Validation Rule
 
-Explanation:  
-The service container is the core of Laravel’s dependency resolution system. It stores bindings that map abstractions (interfaces or classes) to concrete implementations. When a class is resolved, the container automatically injects its required dependencies based on type‑hints. This promotes loose coupling and makes testing easier because dependencies can be swapped without changing the consuming class. You can bind singletons, contextual bindings, or use auto‑resolution for simple cases.
+A custom validation rule allows you to encapsulate complex validation logic that isn’t covered by Laravel’s built‑in rules. You create a rule class using the artisan make:rule command, implement the passes method for the logic, and the message method for the error text. The rule can be applied directly in form requests or controller validation arrays. It can also accept constructor parameters to make the rule reusable with different configurations. Registering the rule does not require any service provider changes; Laravel resolves it via the container automatically.
 
-Code Example (plain PHP with inline comments):
+php artisan make:rule Uppercase
 
 <?php
+namespace App\Rules;
 
-namespace App\Http\Controllers;
+use Illuminate\Contracts\Validation\Rule;
 
-use App\Services\ReportGeneratorInterface;
-use Illuminate\Http\Request;
-
-// The controller receives the ReportGenerator via constructor injection.
-// Laravel resolves the concrete class automatically from the container.
-class ReportController extends Controller
+class Uppercase implements Rule
 {
-    protected $reportGenerator;
+    // Optional: any parameters you want to pass when using the rule
+    protected $field;
 
-    // Type‑hint the interface; the container will provide the bound implementation.
-    public function __construct(ReportGeneratorInterface $reportGenerator)
+    public function __construct($field = null)
     {
-        $this->reportGenerator = $reportGenerator;
+        $this->field = $field;
     }
 
-    // Action that uses the injected service.
-    public function generate(Request $request)
+    // Determine if the validation rule passes.
+    public function passes($attribute, $value)
     {
-        $data = $request->all();
+        // The rule passes only if the value is entirely uppercase
+        return strtoupper($value) === $value;
+    }
 
-        // The service handles the business logic; the controller stays thin.
-        $report = $this->reportGenerator->createReport($data);
-
-        return response()->json(['report' => $report]);
+    // Get the validation error message.
+    public function message()
+    {
+        // Use the field name if provided, otherwise default message
+        $field = $this->field ? $this->field . ' ' : '';
+        return "The {$field}must be uppercase.";
     }
 }
+?>
 
-// Service interface defining contract.
-namespace App\Services;
+// Using the rule in a Form Request or controller
+use App\Rules\Uppercase;
 
-interface ReportGeneratorInterface
-{
-    public function createReport(array $data);
-}
+$request->validate([
+    'title' => ['required', new Uppercase('title')],
+    'description' => 'required',
+]);
 
-// Concrete implementation bound in a service provider.
-namespace App\Services;
-
-class PdfReportGenerator implements ReportGeneratorInterface
-{
-    public function createReport(array $data)
-    {
-        // Imagine PDF generation logic here.
-        return 'PDF report generated with ' . count($data) . ' items.';
-    }
-}
-
-// In App\Providers\AppServiceProvider register the binding.
-namespace App\Providers;
-
-use Illuminate\Support\ServiceProvider;
-use App\Services\ReportGeneratorInterface;
-use App\Services\PdfReportGenerator;
-
-class AppServiceProvider extends ServiceProvider
-{
-    public function register()
-    {
-        // Bind the interface to the concrete class; can be singleton if desired.
-        $this->app->bind(ReportGeneratorInterface::class, PdfReportGenerator::class);
-    }
-}
+// When the title is not all uppercase, validation will fail with:
+// "The title must be uppercase."
 */
 
 /* MySQL
-Topic: Recursive Common Table Expressions (CTE) in MySQL
+Topic: Common Table Expressions (CTEs) in MySQL  
 
 Explanation:  
-A Recursive CTE lets you query hierarchical data such as organizational charts or tree structures in a single statement. It consists of an anchor query that returns the starting rows and a recursive query that repeatedly joins back to the CTE until no more rows are produced. MySQL supports the WITH RECURSIVE clause starting from version 8.0. Recursive CTEs are useful for traversing parent‑child relationships, calculating aggregates over a hierarchy, or generating sequences. Proper termination conditions are essential to avoid infinite loops, and the MAX_RECURSION_DEPTH variable can be used to limit recursion depth.
+A Common Table Expression (CTE) is a temporary result set that you can reference within a SELECT, INSERT, UPDATE, or DELETE statement.  
+CTEs are defined using the WITH keyword and can improve query readability by breaking complex logic into named subqueries.  
+MySQL 8.0 and later support both non‑recursive and recursive CTEs, allowing hierarchical data processing.  
+Non‑recursive CTEs are evaluated once, while recursive CTEs repeatedly invoke themselves until a termination condition is met.  
+Using CTEs can also enable multiple references to the same derived data without repeating the subquery logic.  
 
-Code example with comments:
+Code example (calculating a running total of sales per day using a non‑recursive CTE):  
 
-WITH RECURSIVE employee_path (emp_id, emp_name, manager_id, level) AS
-(
-    -- Anchor member: select top‑level employees (no manager)
-    SELECT 
-        e.id,
-        e.name,
-        e.manager_id,
-        1 AS level
-    FROM employees e
-    WHERE e.manager_id IS NULL
-
-    UNION ALL
-
-    -- Recursive member: join each employee with their direct reports
-    SELECT
-        e.id,
-        e.name,
-        e.manager_id,
-        ep.level + 1
-    FROM employees e
-    INNER JOIN employee_path ep ON e.manager_id = ep.emp_id
-)
-SELECT 
-    emp_id,
-    emp_name,
-    manager_id,
-    level
-FROM employee_path
-ORDER BY level, manager_id;   -- result shows hierarchy from top to bottom  
+WITH daily_sales AS (  
+    SELECT sale_date, amount  
+    FROM sales  
+    WHERE sale_date >= '2024-01-01'  
+)  
+SELECT  
+    ds.sale_date,  
+    ds.amount,  
+    -- Calculate cumulative sum using the window function SUM() OVER()  
+    SUM(ds.amount) OVER (ORDER BY ds.sale_date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_total  
+FROM daily_sales ds  
+ORDER BY ds.sale_date;  
 */
 
 /* JavaScript
 Topic: Closures in JavaScript  
 
 Explanation:  
-A closure is created when an inner function retains access to the variables of its outer (enclosing) function even after that outer function has finished executing. This allows the inner function to remember the environment in which it was created, enabling data encapsulation, private state, and functional patterns such as factories. Closures are formed automatically whenever a function is defined inside another function and the inner function references variables from the outer scope. Understanding closures is essential for mastering asynchronous code, callbacks, and module patterns in JavaScript.  
+A closure is a function that retains access to the variables from its outer (enclosing) scope even after that outer function has finished executing.  
+Closures enable data encapsulation, allowing private state that cannot be accessed directly from the global scope.  
+They are created every time a function is defined, capturing the lexical environment at that point in time.  
+Common use‑cases include factories, memoization, and implementing the module pattern.  
+Understanding closures is essential for managing asynchronous callbacks and event handlers correctly.  
 
-Code example (with inline comments):  
+Code example:  
+function makeCounter() {  
+    let count = 0;                     // count is private to makeCounter  
+    return function() {               // this inner function forms a closure  
+        count += 1;                    // it can read and modify count  
+        console.log(count);           // each call shows the updated value  
+    };  
+}  
 
-function makeCounter(start) {               // outer function, receives an initial value  
-    let count = start;                     // private variable that will be captured  
+const counterA = makeCounter(); // a new closure with its own count  
+counterA(); // prints 1  
+counterA(); // prints 2  
 
-    return function() {                    // inner function forming the closure  
-        count += 1;                         // modifies the captured variable  
-        return count;                      // returns the updated count  
-    };                                     // the returned function keeps a reference to count  
-}                                          // end of makeCounter  
-
-// Create two independent counters using the same factory function  
-const counterA = makeCounter(0);           // starts at 0  
-const counterB = makeCounter(10);          // starts at 10  
-
-console.log(counterA()); // 1  (count in counterA is now 1)  
-console.log(counterA()); // 2  (count in counterA increments independently)  
-console.log(counterB()); // 11 (counterB has its own separate count)  
-console.log(counterB()); // 12 (counterB continues from its own state)  
+const counterB = makeCounter(); // separate closure, independent count  
+counterB(); // prints 1   (counterA's count is unaffected)  
 */
 
 /* AI
-Topic: Prompt Engineering for Few‑Shot Learning with Large Language Models  
+Topic: Few‑Shot Prompt Engineering with the OpenAI Chat Completion API
 
-Explanation:  
-Few‑shot prompting lets you guide a language model to perform a new task by providing a handful of examples within the prompt itself. By carefully structuring the examples and using clear delimiters, the model can infer the desired pattern and apply it to new inputs. This technique reduces the need for large labeled datasets and can be adapted on the fly for different tasks. Effective few‑shot prompts often include an explicit instruction, a few input‑output pairs, and a blank line for the model to generate the answer. The quality of the examples and the consistency of formatting are crucial for reliable performance.
+Explanation:
+This technique uses a short set of example interactions (the “few‑shot” prompts) to guide the model’s behavior without fine‑tuning. By placing clear user‑assistant pairs before the actual query, the model infers the desired response style, format, or constraints. Few‑shot prompting is especially useful for tasks like data extraction, structured output, or role‑playing scenarios. The approach is lightweight, works with any GPT‑4/3.5 model, and can be dynamically adjusted at runtime. It leverages the model’s in‑context learning ability, making it a versatile tool for developers building AI‑augmented features.
 
-Code example (Python, using OpenAI’s API):
-
+Code example (Python, using the openai package):
 import os
 import openai
 
-# Load your OpenAI API key from an environment variable
+# Set your API key – replace with your own key or use an environment variable
 openai.api_key = os.getenv("OPENAI_API_KEY")
 
-def few_shot_translate(text):
-    """
-    Translate English sentences to French using a few‑shot prompt.
-    The prompt contains two examples followed by the user’s sentence.
-    """
-    prompt = (
-        "Translate the following English sentences to French.\n\n"
-        "English: I love programming.\n"
-        "French: J'aime programmer.\n\n"
-        "English: The weather is nice today.\n"
-        "French: Il fait beau aujourd'hui.\n\n"
-        f"English: {text}\n"
-        "French:"
-    )
+# Define the few‑shot examples as a list of messages
+few_shot_prompt = [
+    {"role": "system", "content": "You are a helpful assistant that extracts product details into JSON."},
+    {"role": "user", "content": "Product: UltraWidget 3000\nPrice: $199.99\nFeatures: lightweight, waterproof, 10‑year battery life"},
+    {"role": "assistant", "content": '{\n  "name": "UltraWidget 3000",\n  "price": 199.99,\n  "features": ["lightweight", "waterproof", "10‑year battery life"]\n}'},
+    {"role": "user", "content": "Product: MegaGadget Pro\nPrice: $349.50\nFeatures: AI‑driven, 4K display, 2‑year warranty"},
+    {"role": "assistant", "content": '{\n  "name": "MegaGadget Pro",\n  "price": 349.50,\n  "features": ["AI‑driven", "4K display", "2‑year warranty"]\n}'}
+]
 
-    response = openai.ChatCompletion.create(
-        model="gpt-4o-mini",          # choose a suitable model
-        messages=[{"role": "user", "content": prompt}],
-        temperature=0.0,             # deterministic output for translation
-        max_tokens=60
-    )
-    # Extract the generated French translation
-    return response.choices[0].message.content.strip()
+# New user query that we want the model to answer in the same JSON format
+new_query = {"role": "user", "content": "Product: HyperPhone X\nPrice: $799\nFeatures: foldable screen, 5G, 108MP camera"}
 
-# Example usage
-english_sentence = "She will arrive tomorrow morning."
-french_translation = few_shot_translate(english_sentence)
-print(f"English: {english_sentence}")
-print(f"French: {french_translation}")
+# Combine the few‑shot examples with the new query
+messages = few_shot_prompt + [new_query]
+
+# Call the chat completion endpoint
+response = openai.ChatCompletion.create(
+    model="gpt-4o-mini",          # or "gpt-4o", "gpt-3.5-turbo"
+    messages=messages,
+    temperature=0,                # deterministic output for structured data
+    max_tokens=200
+)
+
+# Print the assistant's JSON response
+print(response.choices[0].message.content.strip())
 */
 
