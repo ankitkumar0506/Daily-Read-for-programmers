@@ -1,197 +1,229 @@
 <?php
-// 2026-12-12 15:52:18
+// 2026-12-13 14:47:37
 
 /* PHP
-Topic: Namespaces in PHP  
+Topic: PHP PDO Prepared Statements
 
-Explanation:  
-- Namespaces allow you to group related classes, functions, and constants under a common name, preventing name collisions in large projects or when using third‑party libraries.  
-- They are defined with the `namespace` keyword at the top of a PHP file and affect all code that follows in that file.  
-- To use a class from another namespace you can either import it with the `use` statement or reference it with its fully qualified name.  
-- Namespaces can be nested, creating a hierarchical structure that mirrors directory organization.  
-- Autoloaders (e.g., Composer) often map namespace prefixes to file system paths, making class loading automatic.  
+Explanation: 
+Prepared statements in PDO separate the SQL code from the data, which protects against SQL injection attacks. 
+They allow the database engine to compile the query once and reuse it with different parameter values, improving performance. 
+Placeholders can be named (e.g., :name) or positional (e.g., ?), giving flexibility in how you bind values. 
+When you bind parameters, PDO automatically handles quoting and type conversion. 
+If an error occurs, PDO can throw exceptions, making debugging easier.
 
-Code example (with comments):
-
+Code example:
 <?php
-// File: src/Models/User.php
-namespace App\Models;               // Declare the namespace for this class
+// Create a new PDO instance (adjust DSN, username, password as needed)
+$pdo = new PDO('mysql:host=localhost;dbname=testdb;charset=utf8mb4', 'dbuser', 'dbpass');
+// Enable exceptions for error handling
+$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
-class User {
-    private $name;
+// Prepare an INSERT statement with named placeholders
+$stmt = $pdo->prepare('INSERT INTO users (username, email, created_at) VALUES (:username, :email, NOW())');
 
-    public function __construct(string $name) {
-        $this->name = $name;        // Initialize the user name
-    }
+// Bind values to the placeholders
+$username = 'alice';
+$email = 'alice@example.com';
+$stmt->bindParam(':username', $username, PDO::PARAM_STR);
+$stmt->bindParam(':email', $email, PDO::PARAM_STR);
 
-    public function getName(): string {
-        return $this->name;         // Return the stored name
-    }
+// Execute the statement
+$stmt->execute();
+
+// Get the ID of the newly inserted row
+$newUserId = $pdo->lastInsertId();
+echo "New user inserted with ID: $newUserId\n";
+
+// Prepare a SELECT statement with a positional placeholder
+$selectStmt = $pdo->prepare('SELECT id, username, email FROM users WHERE id = ?');
+// Execute with the ID we just inserted
+$selectStmt->execute([$newUserId]);
+
+// Fetch the result as an associative array
+$user = $selectStmt->fetch(PDO::FETCH_ASSOC);
+if ($user) {
+    echo "User retrieved: {$user['username']} ({$user['email']})\n";
+} else {
+    echo "No user found.\n";
 }
-
-// File: src/Controllers/UserController.php
-namespace App\Controllers;          // Different namespace for controller classes
-
-use App\Models\User;                // Import the User class for easier reference
-
-class UserController {
-    public function showUser() {
-        $user = new User('Alice');  // Create a User object from the imported class
-        echo $user->getName();      // Output: Alice
-    }
-}
-
-// File: index.php (entry point)
-require __DIR__ . '/src/Models/User.php';
-require __DIR__ . '/src/Controllers/UserController.php';
-
-use App\Controllers\UserController; // Import the controller
-
-$controller = new UserController(); // Instantiate the controller
-$controller->showUser();            // Calls the method that prints the user name.  
+?>
 */
 
 /* Laravel
-Laravel Custom Validation Rule
+Topic: Laravel Queues and Jobs
 
-A custom validation rule allows you to encapsulate complex validation logic that isn’t covered by Laravel’s built‑in rules. You create a rule class using the artisan make:rule command, implement the passes method for the logic, and the message method for the error text. The rule can be applied directly in form requests or controller validation arrays. It can also accept constructor parameters to make the rule reusable with different configurations. Registering the rule does not require any service provider changes; Laravel resolves it via the container automatically.
+Explanation:  
+Laravel queues allow you to defer time‑consuming tasks such as sending emails, processing files, or making API calls, so the user does not have to wait for them to complete.  
+A job is a plain PHP class that represents a single unit of work to be placed onto a queue.  
+When a job is dispatched, Laravel serializes the class, stores it in the chosen queue driver, and a worker later processes it in the background.  
+You can configure multiple queue connections (database, Redis, SQS, etc.) and control how many workers run simultaneously.  
+Failed jobs are automatically recorded, and you can retry or delete them using Artisan commands.
 
-php artisan make:rule Uppercase
+Code example (Job class and dispatch):
 
 <?php
-namespace App\Rules;
+namespace App\Jobs;
 
-use Illuminate\Contracts\Validation\Rule;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\SerializesModels;
+use App\Mail\WelcomeMail;
+use Illuminate\Support\Facades\Mail;
 
-class Uppercase implements Rule
+class SendWelcomeEmail implements ShouldQueue
 {
-    // Optional: any parameters you want to pass when using the rule
-    protected $field;
+    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    public function __construct($field = null)
+    protected $user; // The user instance to receive the email
+
+    // Constructor receives the data needed by the job
+    public function __construct($user)
     {
-        $this->field = $field;
+        $this->user = $user;
     }
 
-    // Determine if the validation rule passes.
-    public function passes($attribute, $value)
+    // The handle method contains the logic that runs in the background
+    public function handle()
     {
-        // The rule passes only if the value is entirely uppercase
-        return strtoupper($value) === $value;
-    }
-
-    // Get the validation error message.
-    public function message()
-    {
-        // Use the field name if provided, otherwise default message
-        $field = $this->field ? $this->field . ' ' : '';
-        return "The {$field}must be uppercase.";
+        // Send the welcome email using Laravel's Mailable class
+        Mail::to($this->user->email)->send(new WelcomeMail($this->user));
     }
 }
+
+// Dispatching the job from a controller or any other place
+use App\Jobs\SendWelcomeEmail;
+
+// Assume $newUser is an Eloquent model instance just created
+SendWelcomeEmail::dispatch($newUser); // Pushes the job onto the default queue
+
+// Optional: specify a delay or a different queue
+SendWelcomeEmail::dispatch($newUser)
+    ->delay(now()->addMinutes(5))   // job will be processed after 5 minutes
+    ->onQueue('emails');            // use the "emails" queue connection
+
+// To run the queue worker (execute in terminal)
+// php artisan queue:work --queue=emails --tries=3   // processes "emails" queue, retries failed jobs up to 3 times
+
 ?>
-
-// Using the rule in a Form Request or controller
-use App\Rules\Uppercase;
-
-$request->validate([
-    'title' => ['required', new Uppercase('title')],
-    'description' => 'required',
-]);
-
-// When the title is not all uppercase, validation will fail with:
-// "The title must be uppercase."
 */
 
 /* MySQL
-Topic: Common Table Expressions (CTEs) in MySQL  
+Topic: Common Table Expressions (CTE) and Recursive Queries
 
 Explanation:  
 A Common Table Expression (CTE) is a temporary result set that you can reference within a SELECT, INSERT, UPDATE, or DELETE statement.  
-CTEs are defined using the WITH keyword and can improve query readability by breaking complex logic into named subqueries.  
-MySQL 8.0 and later support both non‑recursive and recursive CTEs, allowing hierarchical data processing.  
-Non‑recursive CTEs are evaluated once, while recursive CTEs repeatedly invoke themselves until a termination condition is met.  
-Using CTEs can also enable multiple references to the same derived data without repeating the subquery logic.  
+CTEs are defined using the WITH clause and improve readability by separating complex subqueries from the main query.  
+When a CTE references itself, it becomes a recursive CTE, useful for traversing hierarchical data such as organization charts or folder trees.  
+Recursive CTEs consist of an anchor member (the base case) and a recursive member that repeatedly references the CTE until no new rows are produced.  
+MySQL supports recursive CTEs from version 8.0 onward, allowing you to perform depth‑first or breadth‑first searches directly in SQL.
 
-Code example (calculating a running total of sales per day using a non‑recursive CTE):  
+Code Example (recursive CTE to list an employee hierarchy):
+-- Employees table: id, name, manager_id (null for top‑level manager)
+CREATE TABLE employees (
+    id INT PRIMARY KEY,
+    name VARCHAR(50),
+    manager_id INT NULL,
+    FOREIGN KEY (manager_id) REFERENCES employees(id)
+);
 
-WITH daily_sales AS (  
-    SELECT sale_date, amount  
-    FROM sales  
-    WHERE sale_date >= '2024-01-01'  
-)  
-SELECT  
-    ds.sale_date,  
-    ds.amount,  
-    -- Calculate cumulative sum using the window function SUM() OVER()  
-    SUM(ds.amount) OVER (ORDER BY ds.sale_date ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_total  
-FROM daily_sales ds  
-ORDER BY ds.sale_date;  
+-- Sample data
+INSERT INTO employees VALUES
+(1,'Alice',NULL),
+(2,'Bob',1),
+(3,'Carol',1),
+(4,'Dave',2),
+(5,'Eve',2),
+(6,'Frank',3);
+
+-- Recursive CTE to get all subordinates of a given manager (e.g., manager_id = 1)
+WITH RECURSIVE subordinates AS (
+    -- Anchor member: start with the manager itself
+    SELECT id, name, manager_id, 0 AS level
+    FROM employees
+    WHERE id = 1
+    UNION ALL
+    -- Recursive member: find employees whose manager_id matches any id already in the CTE
+    SELECT e.id, e.name, e.manager_id, s.level + 1
+    FROM employees e
+    JOIN subordinates s ON e.manager_id = s.id
+)
+SELECT id, name, manager_id, level
+FROM subordinates
+ORDER BY level, id;   -- level shows depth in the hierarchy, 0 = top manager.
 */
 
 /* JavaScript
-Topic: Closures in JavaScript  
+Topic: Closures in JavaScript
 
 Explanation:  
-A closure is a function that retains access to the variables from its outer (enclosing) scope even after that outer function has finished executing.  
-Closures enable data encapsulation, allowing private state that cannot be accessed directly from the global scope.  
-They are created every time a function is defined, capturing the lexical environment at that point in time.  
-Common use‑cases include factories, memoization, and implementing the module pattern.  
-Understanding closures is essential for managing asynchronous callbacks and event handlers correctly.  
+A closure is a function that retains access to the variables of its outer (enclosing) function even after that outer function has finished executing.  
+Closures are created every time a function is defined inside another function, allowing the inner function to “remember” the environment in which it was created.  
+They are useful for data privacy, implementing factories, and maintaining state across multiple calls without using global variables.  
+Because the inner function holds references to the outer scope’s variables, those variables are not garbage‑collected while the closure exists.  
+Understanding closures helps avoid common pitfalls such as unexpected variable sharing in loops or memory leaks.  
 
-Code example:  
-function makeCounter() {  
-    let count = 0;                     // count is private to makeCounter  
-    return function() {               // this inner function forms a closure  
-        count += 1;                    // it can read and modify count  
-        console.log(count);           // each call shows the updated value  
-    };  
-}  
+Code example (with comments):
+function makeCounter(start) {               // outer function creates a private variable
+    let count = start;                     // this variable is captured by the inner function
 
-const counterA = makeCounter(); // a new closure with its own count  
-counterA(); // prints 1  
-counterA(); // prints 2  
+    return function() {                    // the inner function forms a closure
+        count += 1;                         // it can read and modify 'count' each call
+        console.log(count);
+    };
+}
 
-const counterB = makeCounter(); // separate closure, independent count  
-counterB(); // prints 1   (counterA's count is unaffected)  
+const counterA = makeCounter(0);            // each call to makeCounter produces a new closure
+const counterB = makeCounter(10);
+
+counterA(); // prints 1
+counterA(); // prints 2
+counterB(); // prints 11
+counterA(); // prints 3
+
+// Even though makeCounter has finished, the inner functions still have access to their own 'count' variables.
 */
 
 /* AI
-Topic: Few‑Shot Prompt Engineering with the OpenAI Chat Completion API
+Topic: Prompt Engineering for Few‑Shot Learning with GPT‑4  
 
-Explanation:
-This technique uses a short set of example interactions (the “few‑shot” prompts) to guide the model’s behavior without fine‑tuning. By placing clear user‑assistant pairs before the actual query, the model infers the desired response style, format, or constraints. Few‑shot prompting is especially useful for tasks like data extraction, structured output, or role‑playing scenarios. The approach is lightweight, works with any GPT‑4/3.5 model, and can be dynamically adjusted at runtime. It leverages the model’s in‑context learning ability, making it a versatile tool for developers building AI‑augmented features.
+Explanation:  
+Few‑shot prompting lets a language model learn a new task from just a handful of examples embedded in the prompt. By carefully formatting the prompt—clearly separating each example, using consistent language, and ending with the desired output label—you guide the model to infer the pattern. This technique works well for classification, extraction, and transformation tasks without any fine‑tuning. The quality of the examples (representative, concise, and error‑free) heavily influences performance. Adding delimiters (e.g., "---") and explicit instructions helps the model recognize boundaries and reduces hallucinations.
 
-Code example (Python, using the openai package):
+Code example (Python with OpenAI API, comments included):
+
 import os
 import openai
 
-# Set your API key – replace with your own key or use an environment variable
+# Load your OpenAI API key from an environment variable
 openai.api_key = os.getenv("OPENAI_API_KEY")
 
-# Define the few‑shot examples as a list of messages
-few_shot_prompt = [
-    {"role": "system", "content": "You are a helpful assistant that extracts product details into JSON."},
-    {"role": "user", "content": "Product: UltraWidget 3000\nPrice: $199.99\nFeatures: lightweight, waterproof, 10‑year battery life"},
-    {"role": "assistant", "content": '{\n  "name": "UltraWidget 3000",\n  "price": 199.99,\n  "features": ["lightweight", "waterproof", "10‑year battery life"]\n}'},
-    {"role": "user", "content": "Product: MegaGadget Pro\nPrice: $349.50\nFeatures: AI‑driven, 4K display, 2‑year warranty"},
-    {"role": "assistant", "content": '{\n  "name": "MegaGadget Pro",\n  "price": 349.50,\n  "features": ["AI‑driven", "4K display", "2‑year warranty"]\n}'}
-]
+# Define a few‑shot prompt for sentiment classification
+prompt = """Classify the sentiment of each review as Positive, Negative, or Neutral.
 
-# New user query that we want the model to answer in the same JSON format
-new_query = {"role": "user", "content": "Product: HyperPhone X\nPrice: $799\nFeatures: foldable screen, 5G, 108MP camera"}
+Review: "I love the camera quality, but the battery dies quickly."
+Sentiment: Mixed
 
-# Combine the few‑shot examples with the new query
-messages = few_shot_prompt + [new_query]
+Review: "The new update made the app faster and more reliable."
+Sentiment: Positive
 
-# Call the chat completion endpoint
+Review: "Customer service was unhelpful and rude."
+Sentiment: Negative
+
+Review: "The packaging was fine."
+Sentiment:"""
+
+# Send the prompt to GPT‑4
 response = openai.ChatCompletion.create(
-    model="gpt-4o-mini",          # or "gpt-4o", "gpt-3.5-turbo"
-    messages=messages,
-    temperature=0,                # deterministic output for structured data
-    max_tokens=200
+    model="gpt-4o-mini",          # lightweight GPT‑4 variant suitable for prompts
+    messages=[{"role": "user", "content": prompt}],
+    temperature=0.0,              # deterministic output for classification
+    max_tokens=10                 # limit to short label
 )
 
-# Print the assistant's JSON response
-print(response.choices[0].message.content.strip())
+# Extract and print the model's answer
+sentiment = response.choices[0].message.content.strip()
+print("Predicted Sentiment:", sentiment)
 */
 
