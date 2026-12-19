@@ -1,229 +1,233 @@
 <?php
-// 2026-12-13 14:47:37
+// 2026-12-19 06:42:47
 
 /* PHP
-Topic: PHP PDO Prepared Statements
+Topic: PHP Data Objects (PDO) for Secure Database Interaction  
 
-Explanation: 
-Prepared statements in PDO separate the SQL code from the data, which protects against SQL injection attacks. 
-They allow the database engine to compile the query once and reuse it with different parameter values, improving performance. 
-Placeholders can be named (e.g., :name) or positional (e.g., ?), giving flexibility in how you bind values. 
-When you bind parameters, PDO automatically handles quoting and type conversion. 
-If an error occurs, PDO can throw exceptions, making debugging easier.
+Explanation:  
+PDO (PHP Data Objects) provides a consistent interface for accessing different databases using the same functions and methods. It supports prepared statements, which help protect against SQL injection by separating query structure from data. PDO also offers error handling modes, transaction support, and the ability to fetch results in various formats. By using PDO you can switch the underlying database (e.g., MySQL, PostgreSQL, SQLite) with minimal code changes. It is the recommended way to work with databases in modern PHP applications.  
 
-Code example:
+Code example:  
 <?php
-// Create a new PDO instance (adjust DSN, username, password as needed)
-$pdo = new PDO('mysql:host=localhost;dbname=testdb;charset=utf8mb4', 'dbuser', 'dbpass');
-// Enable exceptions for error handling
-$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+// Database connection parameters
+$host = 'localhost';
+$db   = 'sample_db';
+$user = 'db_user';
+$pass = 'secure_password';
+$charset = 'utf8mb4';
 
-// Prepare an INSERT statement with named placeholders
-$stmt = $pdo->prepare('INSERT INTO users (username, email, created_at) VALUES (:username, :email, NOW())');
+// Data Source Name (DSN) string
+$dsn = "mysql:host=$host;dbname=$db;charset=$charset";
 
-// Bind values to the placeholders
-$username = 'alice';
-$email = 'alice@example.com';
-$stmt->bindParam(':username', $username, PDO::PARAM_STR);
-$stmt->bindParam(':email', $email, PDO::PARAM_STR);
+// PDO options for error handling and fetch mode
+$options = [
+    PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION, // Throw exceptions on errors
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,       // Fetch rows as associative arrays
+    PDO::ATTR_EMULATE_PREPARES   => false,                  // Use native prepared statements
+];
 
-// Execute the statement
-$stmt->execute();
+try {
+    // Create a new PDO instance
+    $pdo = new PDO($dsn, $user, $pass, $options);
+} catch (PDOException $e) {
+    // Handle connection errors gracefully
+    die('Connection failed: ' . $e->getMessage());
+}
 
-// Get the ID of the newly inserted row
-$newUserId = $pdo->lastInsertId();
-echo "New user inserted with ID: $newUserId\n";
+// Example: Insert a new user using a prepared statement
+$sql = "INSERT INTO users (username, email, created_at) VALUES (:username, :email, NOW())";
+$stmt = $pdo->prepare($sql);
+$stmt->execute([
+    ':username' => 'johndoe',
+    ':email'    => 'john@example.com',
+]);
 
-// Prepare a SELECT statement with a positional placeholder
-$selectStmt = $pdo->prepare('SELECT id, username, email FROM users WHERE id = ?');
-// Execute with the ID we just inserted
-$selectStmt->execute([$newUserId]);
-
-// Fetch the result as an associative array
-$user = $selectStmt->fetch(PDO::FETCH_ASSOC);
-if ($user) {
-    echo "User retrieved: {$user['username']} ({$user['email']})\n";
-} else {
-    echo "No user found.\n";
+// Example: Retrieve all users
+$stmt = $pdo->query("SELECT id, username, email FROM users ORDER BY created_at DESC");
+while ($row = $stmt->fetch()) {
+    echo "ID: {$row['id']} - Username: {$row['username']} - Email: {$row['email']}\n";
 }
 ?>
 */
 
 /* Laravel
-Topic: Laravel Queues and Jobs
+Laravel Topic: Service Container & Automatic Dependency Injection  
 
 Explanation:  
-Laravel queues allow you to defer time‑consuming tasks such as sending emails, processing files, or making API calls, so the user does not have to wait for them to complete.  
-A job is a plain PHP class that represents a single unit of work to be placed onto a queue.  
-When a job is dispatched, Laravel serializes the class, stores it in the chosen queue driver, and a worker later processes it in the background.  
-You can configure multiple queue connections (database, Redis, SQS, etc.) and control how many workers run simultaneously.  
-Failed jobs are automatically recorded, and you can retry or delete them using Artisan commands.
+The Laravel service container is a powerful tool that manages class dependencies and performs dependency injection automatically. When a class type‑hint is declared in a controller or any other class constructor, the container resolves and injects the required instance. This eliminates manual instantiation and keeps your code loosely coupled and testable. You can bind interfaces to concrete classes in a service provider to control which implementation is injected. The container also supports contextual binding, allowing different implementations based on the consuming class.
 
-Code example (Job class and dispatch):
+Code Example (with inline comments):
 
-<?php
-namespace App\Jobs;
+// app/Services/PaymentGateway.php
+namespace App\Services;
 
-use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Foundation\Bus\Dispatchable;
-use Illuminate\Queue\InteractsWithQueue;
-use Illuminate\Queue\SerializesModels;
-use App\Mail\WelcomeMail;
-use Illuminate\Support\Facades\Mail;
-
-class SendWelcomeEmail implements ShouldQueue
+class PaymentGateway
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
-
-    protected $user; // The user instance to receive the email
-
-    // Constructor receives the data needed by the job
-    public function __construct($user)
+    public function charge($amount)
     {
-        $this->user = $user;
-    }
-
-    // The handle method contains the logic that runs in the background
-    public function handle()
-    {
-        // Send the welcome email using Laravel's Mailable class
-        Mail::to($this->user->email)->send(new WelcomeMail($this->user));
+        // Simulated charge logic
+        return "Charged \$$amount successfully.";
     }
 }
 
-// Dispatching the job from a controller or any other place
-use App\Jobs\SendWelcomeEmail;
+// app/Providers/AppServiceProvider.php
+namespace App\Providers;
 
-// Assume $newUser is an Eloquent model instance just created
-SendWelcomeEmail::dispatch($newUser); // Pushes the job onto the default queue
+use Illuminate\Support\ServiceProvider;
+use App\Services\PaymentGateway;
 
-// Optional: specify a delay or a different queue
-SendWelcomeEmail::dispatch($newUser)
-    ->delay(now()->addMinutes(5))   // job will be processed after 5 minutes
-    ->onQueue('emails');            // use the "emails" queue connection
+class AppServiceProvider extends ServiceProvider
+{
+    public function register()
+    {
+        // Bind the PaymentGateway class into the container
+        $this->app->singleton(PaymentGateway::class, function ($app) {
+            return new PaymentGateway(); // you could pass config values here
+        });
+    }
+}
 
-// To run the queue worker (execute in terminal)
-// php artisan queue:work --queue=emails --tries=3   // processes "emails" queue, retries failed jobs up to 3 times
+// app/Http/Controllers/OrderController.php
+namespace App\Http\Controllers;
 
-?>
+use App\Services\PaymentGateway;
+use Illuminate\Http\Request;
+
+class OrderController extends Controller
+{
+    protected $paymentGateway;
+
+    // Laravel automatically injects the bound PaymentGateway instance
+    public function __construct(PaymentGateway $paymentGateway)
+    {
+        $this->paymentGateway = $paymentGateway;
+    }
+
+    public function store(Request $request)
+    {
+        $amount = $request->input('total');
+
+        // Use the injected service to process payment
+        $result = $this->paymentGateway->charge($amount);
+
+        return response()->json(['message' => $result]);
+    }
+}
+
+// routes/web.php
+use App\Http\Controllers\OrderController;
+
+Route::post('/order', [OrderController::class, 'store']);   // When this route is hit, Laravel resolves OrderController, injects PaymentGateway, and executes store()  
 */
 
 /* MySQL
-Topic: Common Table Expressions (CTE) and Recursive Queries
+Topic: MySQL Indexes – Improving Query Performance
 
 Explanation:  
-A Common Table Expression (CTE) is a temporary result set that you can reference within a SELECT, INSERT, UPDATE, or DELETE statement.  
-CTEs are defined using the WITH clause and improve readability by separating complex subqueries from the main query.  
-When a CTE references itself, it becomes a recursive CTE, useful for traversing hierarchical data such as organization charts or folder trees.  
-Recursive CTEs consist of an anchor member (the base case) and a recursive member that repeatedly references the CTE until no new rows are produced.  
-MySQL supports recursive CTEs from version 8.0 onward, allowing you to perform depth‑first or breadth‑first searches directly in SQL.
+Indexes are special lookup tables that MySQL creates to speed up data retrieval.  
+When a column is indexed, MySQL can locate rows faster without scanning the entire table.  
+There are several index types: PRIMARY KEY (unique, clustered), UNIQUE (enforces uniqueness), and regular (non‑unique) indexes.  
+Choosing the right columns to index—typically those used in WHERE clauses, JOIN conditions, and ORDER BY clauses—can dramatically reduce query execution time.  
+However, indexes also consume storage space and slow down INSERT, UPDATE, and DELETE operations because the index structures must be maintained.
 
-Code Example (recursive CTE to list an employee hierarchy):
--- Employees table: id, name, manager_id (null for top‑level manager)
-CREATE TABLE employees (
-    id INT PRIMARY KEY,
-    name VARCHAR(50),
-    manager_id INT NULL,
-    FOREIGN KEY (manager_id) REFERENCES employees(id)
+Code example (creating and using an index):
+
+/* Create a sample table */
+CREATE TABLE orders (
+    order_id INT AUTO_INCREMENT PRIMARY KEY,
+    customer_id INT NOT NULL,
+    order_date DATE NOT NULL,
+    total_amount DECIMAL(10,2) NOT NULL
 );
 
--- Sample data
-INSERT INTO employees VALUES
-(1,'Alice',NULL),
-(2,'Bob',1),
-(3,'Carol',1),
-(4,'Dave',2),
-(5,'Eve',2),
-(6,'Frank',3);
+/* Add a non‑unique index on customer_id to speed up lookups by customer */
+CREATE INDEX idx_customer_id ON orders (customer_id);
 
--- Recursive CTE to get all subordinates of a given manager (e.g., manager_id = 1)
-WITH RECURSIVE subordinates AS (
-    -- Anchor member: start with the manager itself
-    SELECT id, name, manager_id, 0 AS level
-    FROM employees
-    WHERE id = 1
-    UNION ALL
-    -- Recursive member: find employees whose manager_id matches any id already in the CTE
-    SELECT e.id, e.name, e.manager_id, s.level + 1
-    FROM employees e
-    JOIN subordinates s ON e.manager_id = s.id
-)
-SELECT id, name, manager_id, level
-FROM subordinates
-ORDER BY level, id;   -- level shows depth in the hierarchy, 0 = top manager.
+/* Add a composite index on order_date and total_amount for queries that filter by date range and sort by amount */
+CREATE INDEX idx_date_amount ON orders (order_date, total_amount);
+
+/* Example query that benefits from the indexes */
+SELECT order_id, order_date, total_amount
+FROM orders
+WHERE customer_id = 42
+  AND order_date BETWEEN '2024-01-01' AND '2024-01-31'
+ORDER BY total_amount DESC;
+
+/* Explain the query plan to verify index usage */
+EXPLAIN SELECT order_id, order_date, total_amount
+FROM orders
+WHERE customer_id = 42
+  AND order_date BETWEEN '2024-01-01' AND '2024-01-31'
+ORDER BY total_amount DESC;
 */
 
 /* JavaScript
-Topic: Closures in JavaScript
+Topic: JavaScript Closures
 
-Explanation:  
-A closure is a function that retains access to the variables of its outer (enclosing) function even after that outer function has finished executing.  
-Closures are created every time a function is defined inside another function, allowing the inner function to “remember” the environment in which it was created.  
-They are useful for data privacy, implementing factories, and maintaining state across multiple calls without using global variables.  
-Because the inner function holds references to the outer scope’s variables, those variables are not garbage‑collected while the closure exists.  
-Understanding closures helps avoid common pitfalls such as unexpected variable sharing in loops or memory leaks.  
+Explanation:
+A closure is a function that retains access to the lexical scope in which it was created, even after that outer function has finished executing. This means the inner function can reference variables declared in its outer function’s scope. Closures are useful for data privacy, creating function factories, and maintaining state across multiple calls without using global variables. Because the inner function holds a reference to the outer variables, those variables are not garbage‑collected as long as the closure exists. Understanding closures is essential for mastering asynchronous patterns, callbacks, and module design in JavaScript.
 
 Code example (with comments):
-function makeCounter(start) {               // outer function creates a private variable
-    let count = start;                     // this variable is captured by the inner function
 
-    return function() {                    // the inner function forms a closure
-        count += 1;                         // it can read and modify 'count' each call
-        console.log(count);
+function makeCounter() {                     // outer function creates a private variable
+    let count = 0;                          // this variable is scoped to makeCounter
+    return function() {                     // return an inner function (the closure)
+        count += 1;                         // inner function accesses and updates count
+        console.log('Current count:', count);
     };
 }
 
-const counterA = makeCounter(0);            // each call to makeCounter produces a new closure
-const counterB = makeCounter(10);
+const counterA = makeCounter();               // each call gets its own independent closure
+const counterB = makeCounter();
 
-counterA(); // prints 1
-counterA(); // prints 2
-counterB(); // prints 11
-counterA(); // prints 3
-
-// Even though makeCounter has finished, the inner functions still have access to their own 'count' variables.
+counterA(); // Current count: 1
+counterA(); // Current count: 2
+counterB(); // Current count: 1   (separate closure, its own count)
 */
 
 /* AI
-Topic: Prompt Engineering for Few‑Shot Learning with GPT‑4  
+Topic: Prompt Engineering for Few‑Shot Learning with Large Language Models
 
-Explanation:  
-Few‑shot prompting lets a language model learn a new task from just a handful of examples embedded in the prompt. By carefully formatting the prompt—clearly separating each example, using consistent language, and ending with the desired output label—you guide the model to infer the pattern. This technique works well for classification, extraction, and transformation tasks without any fine‑tuning. The quality of the examples (representative, concise, and error‑free) heavily influences performance. Adding delimiters (e.g., "---") and explicit instructions helps the model recognize boundaries and reduces hallucinations.
+Explanation:
+Few‑shot prompting supplies a language model with a small number of example input‑output pairs within the same request, enabling it to infer the desired pattern without fine‑tuning. The prompt must clearly separate examples, use consistent formatting, and include a clear instruction before the target query. By varying the number and quality of examples, you can trade off between response accuracy and token cost. This technique works well for tasks like classification, transformation, or data extraction where a full training dataset is unavailable. Careful design of delimiters and placeholder tokens helps the model recognize the structure and produce reliable outputs.
 
-Code example (Python with OpenAI API, comments included):
-
+Code example (Python with OpenAI API, comments inline):
 import os
 import openai
 
 # Load your OpenAI API key from an environment variable
 openai.api_key = os.getenv("OPENAI_API_KEY")
 
-# Define a few‑shot prompt for sentiment classification
-prompt = """Classify the sentiment of each review as Positive, Negative, or Neutral.
+def classify_sentiment(text):
+    # Define a few‑shot prompt with two labeled examples and a new query
+    prompt = (
+        "Classify the sentiment of the following sentences as Positive, Negative, or Neutral.\n"
+        "\n"
+        "Sentence: I love the new features of this app!\n"
+        "Sentiment: Positive\n"
+        "\n"
+        "Sentence: The update broke all the shortcuts I use.\n"
+        "Sentiment: Negative\n"
+        "\n"
+        f"Sentence: {text}\n"
+        "Sentiment:"
+    )
 
-Review: "I love the camera quality, but the battery dies quickly."
-Sentiment: Mixed
+    # Call the ChatCompletion endpoint using the prompt as a system message
+    response = openai.ChatCompletion.create(
+        model="gpt-4o-mini",
+        messages=[{"role": "user", "content": prompt}],
+        temperature=0.0,           # deterministic output for classification
+        max_tokens=10
+    )
+    # Extract the model's answer and strip whitespace
+    sentiment = response.choices[0].message.content.strip()
+    return sentiment
 
-Review: "The new update made the app faster and more reliable."
-Sentiment: Positive
-
-Review: "Customer service was unhelpful and rude."
-Sentiment: Negative
-
-Review: "The packaging was fine."
-Sentiment:"""
-
-# Send the prompt to GPT‑4
-response = openai.ChatCompletion.create(
-    model="gpt-4o-mini",          # lightweight GPT‑4 variant suitable for prompts
-    messages=[{"role": "user", "content": prompt}],
-    temperature=0.0,              # deterministic output for classification
-    max_tokens=10                 # limit to short label
-)
-
-# Extract and print the model's answer
-sentiment = response.choices[0].message.content.strip()
-print("Predicted Sentiment:", sentiment)
+# Example usage
+if __name__ == "__main__":
+    test_sentence = "The battery life could be better, but the display is stunning."
+    print("Input:", test_sentence)
+    print("Predicted sentiment:", classify_sentiment(test_sentence))
 */
 
