@@ -1,233 +1,231 @@
 <?php
-// 2026-12-19 06:42:47
+// 2026-12-23 07:36:23
 
 /* PHP
-Topic: PHP Data Objects (PDO) for Secure Database Interaction  
+Topic: PHP Generators (using the yield keyword)
 
-Explanation:  
-PDO (PHP Data Objects) provides a consistent interface for accessing different databases using the same functions and methods. It supports prepared statements, which help protect against SQL injection by separating query structure from data. PDO also offers error handling modes, transaction support, and the ability to fetch results in various formats. By using PDO you can switch the underlying database (e.g., MySQL, PostgreSQL, SQLite) with minimal code changes. It is the recommended way to work with databases in modern PHP applications.  
+Explanation:
+PHP generators allow functions to produce a sequence of values lazily, without building an entire array in memory.  
+When the function encounters a yield statement it returns the current value and pauses its execution state.  
+On the next iteration the function resumes right after the previous yield, preserving local variables.  
+Generators are ideal for processing large data sets, reading files line‑by‑line, or streaming results from a database.  
+They improve performance and reduce memory consumption compared to returning full collections.
 
-Code example:  
+Code Example (with comments):
 <?php
-// Database connection parameters
-$host = 'localhost';
-$db   = 'sample_db';
-$user = 'db_user';
-$pass = 'secure_password';
-$charset = 'utf8mb4';
-
-// Data Source Name (DSN) string
-$dsn = "mysql:host=$host;dbname=$db;charset=$charset";
-
-// PDO options for error handling and fetch mode
-$options = [
-    PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION, // Throw exceptions on errors
-    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,       // Fetch rows as associative arrays
-    PDO::ATTR_EMULATE_PREPARES   => false,                  // Use native prepared statements
-];
-
-try {
-    // Create a new PDO instance
-    $pdo = new PDO($dsn, $user, $pass, $options);
-} catch (PDOException $e) {
-    // Handle connection errors gracefully
-    die('Connection failed: ' . $e->getMessage());
+// A simple generator that yields numbers from 1 to $limit
+function rangeGenerator(int $limit): Generator
+{
+    for ($i = 1; $i <= $limit; $i++) {
+        // Yield the current number and pause execution
+        yield $i;
+    }
 }
 
-// Example: Insert a new user using a prepared statement
-$sql = "INSERT INTO users (username, email, created_at) VALUES (:username, :email, NOW())";
-$stmt = $pdo->prepare($sql);
-$stmt->execute([
-    ':username' => 'johndoe',
-    ':email'    => 'john@example.com',
-]);
+// Using the generator
+$gen = rangeGenerator(5);   // creates a Generator object, no numbers are produced yet
 
-// Example: Retrieve all users
-$stmt = $pdo->query("SELECT id, username, email FROM users ORDER BY created_at DESC");
-while ($row = $stmt->fetch()) {
-    echo "ID: {$row['id']} - Username: {$row['username']} - Email: {$row['email']}\n";
+foreach ($gen as $number) {
+    // Each iteration resumes the function and gets the next yielded value
+    echo "Number: $number\n";
 }
+
+// Output:
+// Number: 1
+// Number: 2
+// Number: 3
+// Number: 4
+// Number: 5
 ?>
 */
 
 /* Laravel
-Laravel Topic: Service Container & Automatic Dependency Injection  
+Topic: Laravel Job Queues (Dispatching Jobs)
 
-Explanation:  
-The Laravel service container is a powerful tool that manages class dependencies and performs dependency injection automatically. When a class type‑hint is declared in a controller or any other class constructor, the container resolves and injects the required instance. This eliminates manual instantiation and keeps your code loosely coupled and testable. You can bind interfaces to concrete classes in a service provider to control which implementation is injected. The container also supports contextual binding, allowing different implementations based on the consuming class.
+Explanation:
+Laravel's queue system allows time‑consuming tasks to run in the background, keeping HTTP responses fast.  
+A job is a plain PHP class that contains a handle method where the actual work is performed.  
+Jobs can be sent to different queue drivers (database, Redis, SQS, etc.) without changing the job code.  
+Dependencies such as services or models are injected through the job’s constructor for easy testing.  
+You dispatch a job using the static dispatch method or the global dispatch() helper.  
+Workers listen to the queue and execute jobs when they become available, typically started with php artisan queue:work.
 
-Code Example (with inline comments):
+Code Example (Job class and dispatching):
 
-// app/Services/PaymentGateway.php
-namespace App\Services;
+<?php
+namespace App\Jobs;
 
-class PaymentGateway
+use App\Models\Report;
+use App\Services\ReportGenerator;
+use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Bus\Dispatchable;
+use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\SerializesModels;
+
+/**
+ * GenerateReportJob handles the creation of a heavy PDF report in the background.
+ */
+class GenerateReportJob implements ShouldQueue
 {
-    public function charge($amount)
+    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
+
+    protected $reportId;
+
+    /**
+     * Receive the identifier of the report to generate.
+     *
+     * @param  int  $reportId
+     * @return void
+     */
+    public function __construct(int $reportId)
     {
-        // Simulated charge logic
-        return "Charged \$$amount successfully.";
+        $this->reportId = $reportId;
+    }
+
+    /**
+     * Execute the job.
+     *
+     * @param  ReportGenerator  $generator  // injected automatically by the service container
+     * @return void
+     */
+    public function handle(ReportGenerator $generator)
+    {
+        $report = Report::findOrFail($this->reportId);
+        // Generate the heavy PDF file
+        $pdfPath = $generator->createPdf($report);
+        // Update the report record with the file location
+        $report->update(['file_path' => $pdfPath, 'status' => 'completed']);
     }
 }
 
-// app/Providers/AppServiceProvider.php
-namespace App\Providers;
+// Somewhere in a controller or service where you need to start the report generation
+use App\Jobs\GenerateReportJob;
 
-use Illuminate\Support\ServiceProvider;
-use App\Services\PaymentGateway;
+// Create a new report record (simplified)
+$report = Report::create(['title' => 'Monthly Sales', 'status' => 'pending']);
 
-class AppServiceProvider extends ServiceProvider
-{
-    public function register()
-    {
-        // Bind the PaymentGateway class into the container
-        $this->app->singleton(PaymentGateway::class, function ($app) {
-            return new PaymentGateway(); // you could pass config values here
-        });
-    }
-}
+// Dispatch the job to the default queue
+GenerateReportJob::dispatch($report->id);
 
-// app/Http/Controllers/OrderController.php
-namespace App\Http\Controllers;
-
-use App\Services\PaymentGateway;
-use Illuminate\Http\Request;
-
-class OrderController extends Controller
-{
-    protected $paymentGateway;
-
-    // Laravel automatically injects the bound PaymentGateway instance
-    public function __construct(PaymentGateway $paymentGateway)
-    {
-        $this->paymentGateway = $paymentGateway;
-    }
-
-    public function store(Request $request)
-    {
-        $amount = $request->input('total');
-
-        // Use the injected service to process payment
-        $result = $this->paymentGateway->charge($amount);
-
-        return response()->json(['message' => $result]);
-    }
-}
-
-// routes/web.php
-use App\Http\Controllers\OrderController;
-
-Route::post('/order', [OrderController::class, 'store']);   // When this route is hit, Laravel resolves OrderController, injects PaymentGateway, and executes store()  
+// Alternatively, using the helper function
+dispatch(new GenerateReportJob($report->id));
+?>
 */
 
 /* MySQL
-Topic: MySQL Indexes – Improving Query Performance
+Topic: Common Table Expressions (CTEs) and Recursive Queries
 
-Explanation:  
-Indexes are special lookup tables that MySQL creates to speed up data retrieval.  
-When a column is indexed, MySQL can locate rows faster without scanning the entire table.  
-There are several index types: PRIMARY KEY (unique, clustered), UNIQUE (enforces uniqueness), and regular (non‑unique) indexes.  
-Choosing the right columns to index—typically those used in WHERE clauses, JOIN conditions, and ORDER BY clauses—can dramatically reduce query execution time.  
-However, indexes also consume storage space and slow down INSERT, UPDATE, and DELETE operations because the index structures must be maintained.
+Explanation:
+A Common Table Expression (CTE) is a temporary result set that you can reference within a SELECT, INSERT, UPDATE, or DELETE statement. CTEs improve readability by allowing you to define subqueries once and reuse them. They are introduced with the WITH keyword and can be named for easy reference. Recursive CTEs enable hierarchical data processing, such as traversing parent‑child relationships. MySQL 8.0 and later support both non‑recursive and recursive CTEs.
 
-Code example (creating and using an index):
-
-/* Create a sample table */
-CREATE TABLE orders (
-    order_id INT AUTO_INCREMENT PRIMARY KEY,
-    customer_id INT NOT NULL,
-    order_date DATE NOT NULL,
-    total_amount DECIMAL(10,2) NOT NULL
-);
-
-/* Add a non‑unique index on customer_id to speed up lookups by customer */
-CREATE INDEX idx_customer_id ON orders (customer_id);
-
-/* Add a composite index on order_date and total_amount for queries that filter by date range and sort by amount */
-CREATE INDEX idx_date_amount ON orders (order_date, total_amount);
-
-/* Example query that benefits from the indexes */
-SELECT order_id, order_date, total_amount
-FROM orders
-WHERE customer_id = 42
-  AND order_date BETWEEN '2024-01-01' AND '2024-01-31'
-ORDER BY total_amount DESC;
-
-/* Explain the query plan to verify index usage */
-EXPLAIN SELECT order_id, order_date, total_amount
-FROM orders
-WHERE customer_id = 42
-  AND order_date BETWEEN '2024-01-01' AND '2024-01-31'
-ORDER BY total_amount DESC;
+Code example (MySQL 8.0+):
+WITH RECURSIVE OrgChart AS (                              -- Define the CTE named OrgChart
+    SELECT employee_id, manager_id, employee_name, 1 AS level   -- Anchor member: top‑level employees
+    FROM employees
+    WHERE manager_id IS NULL                                      -- No manager = top of hierarchy
+    UNION ALL
+    SELECT e.employee_id, e.manager_id, e.employee_name, oc.level + 1   -- Recursive member: walk down the tree
+    FROM employees e
+    JOIN OrgChart oc ON e.manager_id = oc.employee_id
+)
+SELECT employee_id, manager_id, employee_name, level
+FROM OrgChart
+ORDER BY level, manager_id;                                   -- Result shows hierarchy with level numbers.
 */
 
 /* JavaScript
 Topic: JavaScript Closures
 
 Explanation:
-A closure is a function that retains access to the lexical scope in which it was created, even after that outer function has finished executing. This means the inner function can reference variables declared in its outer function’s scope. Closures are useful for data privacy, creating function factories, and maintaining state across multiple calls without using global variables. Because the inner function holds a reference to the outer variables, those variables are not garbage‑collected as long as the closure exists. Understanding closures is essential for mastering asynchronous patterns, callbacks, and module design in JavaScript.
+A closure is a function that retains access to its lexical environment even after the outer function has finished executing.  
+It allows the inner function to read or modify variables declared in the outer scope.  
+Closures are created every time a function is defined, not just when it is called.  
+They are useful for data privacy, partial application, and creating function factories.  
+Understanding closures helps avoid common pitfalls with asynchronous code and loops.
 
-Code example (with comments):
-
-function makeCounter() {                     // outer function creates a private variable
-    let count = 0;                          // this variable is scoped to makeCounter
-    return function() {                     // return an inner function (the closure)
-        count += 1;                         // inner function accesses and updates count
-        console.log('Current count:', count);
+Code example with comments:
+// Outer function creates a private counter variable
+function createCounter() {
+    let count = 0;                     // This variable is scoped to createCounter
+    
+    // Inner function forms a closure over 'count'
+    return function increment(step = 1) {
+        count += step;                 // Can read and modify 'count' even after createCounter returns
+        console.log(`Current count: ${count}`);
     };
 }
 
-const counterA = makeCounter();               // each call gets its own independent closure
-const counterB = makeCounter();
+// Using the closure
+const counterA = createCounter();      // counterA has its own 'count' variable
+counterA();                            // Current count: 1
+counterA(5);                           // Current count: 6
 
-counterA(); // Current count: 1
-counterA(); // Current count: 2
-counterB(); // Current count: 1   (separate closure, its own count)
+const counterB = createCounter();      // counterB gets a separate 'count' variable
+counterB(2);                           // Current count: 2
+counterA();                            // Current count: 7   (counterA's count is independent)
 */
 
 /* AI
-Topic: Prompt Engineering for Few‑Shot Learning with Large Language Models
+Topic: Retrieval-Augmented Generation (RAG) with OpenAI’s Chat Completion API
 
 Explanation:
-Few‑shot prompting supplies a language model with a small number of example input‑output pairs within the same request, enabling it to infer the desired pattern without fine‑tuning. The prompt must clearly separate examples, use consistent formatting, and include a clear instruction before the target query. By varying the number and quality of examples, you can trade off between response accuracy and token cost. This technique works well for tasks like classification, transformation, or data extraction where a full training dataset is unavailable. Careful design of delimiters and placeholder tokens helps the model recognize the structure and produce reliable outputs.
+Retrieval‑augmented generation combines a large language model with a vector store of domain‑specific documents. When a user asks a question, the system first searches the vector store for the most relevant passages, then includes those passages in the prompt sent to the LLM. This approach improves factual accuracy and allows the model to answer queries about proprietary or up‑to‑date information without fine‑tuning. It is especially useful for building Q&A bots, knowledge‑base assistants, or code‑lookup tools. Implementing RAG involves three steps: embedding the documents, performing similarity search at query time, and constructing a prompt that mixes retrieved context with the user’s request.
 
-Code example (Python with OpenAI API, comments inline):
+Code example (Python, uses openai and FAISS for similarity search):
 import os
 import openai
+import faiss
+import numpy as np
 
-# Load your OpenAI API key from an environment variable
+# Set your OpenAI API key
 openai.api_key = os.getenv("OPENAI_API_KEY")
 
-def classify_sentiment(text):
-    # Define a few‑shot prompt with two labeled examples and a new query
-    prompt = (
-        "Classify the sentiment of the following sentences as Positive, Negative, or Neutral.\n"
-        "\n"
-        "Sentence: I love the new features of this app!\n"
-        "Sentiment: Positive\n"
-        "\n"
-        "Sentence: The update broke all the shortcuts I use.\n"
-        "Sentiment: Negative\n"
-        "\n"
-        f"Sentence: {text}\n"
-        "Sentiment:"
-    )
+# ---------- Step 1: Embed and index documents ----------
+documents = [
+    "Python’s list comprehension provides a concise way to create lists.",
+    "The quicksort algorithm has an average time complexity of O(n log n).",
+    "FAISS is a library for efficient similarity search and clustering of dense vectors."
+]
 
-    # Call the ChatCompletion endpoint using the prompt as a system message
+def embed_text(text):
+    # Call OpenAI embedding endpoint (text-embedding-ada-002)
+    response = openai.Embedding.create(input=[text], model="text-embedding-ada-002")
+    return np.array(response['data'][0]['embedding'], dtype='float32')
+
+# Create a matrix of embeddings
+embeddings = np.vstack([embed_text(doc) for doc in documents])
+
+# Build a FAISS index (L2 distance)
+dimension = embeddings.shape[1]
+index = faiss.IndexFlatL2(dimension)
+index.add(embeddings)   # add document vectors to the index
+
+# ---------- Step 2: Retrieve relevant chunks ----------
+def retrieve(query, k=2):
+    q_vec = embed_text(query)
+    distances, indices = index.search(np.array([q_vec]), k)
+    # Return the top‑k documents
+    return [documents[i] for i in indices[0]]
+
+# ---------- Step 3: Construct prompt and call Chat API ----------
+def answer_query(query):
+    context = "\n".join(retrieve(query))
+    prompt = (
+        f"You are an expert assistant. Use the following context to answer the question.\n\n"
+        f"Context:\n{context}\n\n"
+        f"Question: {query}\n"
+        f"Answer:"
+    )
     response = openai.ChatCompletion.create(
         model="gpt-4o-mini",
         messages=[{"role": "user", "content": prompt}],
-        temperature=0.0,           # deterministic output for classification
-        max_tokens=10
+        temperature=0.2
     )
-    # Extract the model's answer and strip whitespace
-    sentiment = response.choices[0].message.content.strip()
-    return sentiment
+    return response.choices[0].message.content.strip()
 
 # Example usage
-if __name__ == "__main__":
-    test_sentence = "The battery life could be better, but the display is stunning."
-    print("Input:", test_sentence)
-    print("Predicted sentiment:", classify_sentiment(test_sentence))
+user_question = "How does list comprehension work in Python?"
+print(answer_query(user_question))
 */
 
