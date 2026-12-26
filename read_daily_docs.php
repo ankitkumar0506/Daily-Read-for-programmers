@@ -1,231 +1,249 @@
 <?php
-// 2026-12-23 07:36:23
+// 2026-12-26 07:36:21
 
 /* PHP
-Topic: PHP Generators (using the yield keyword)
+Topic: PDO Prepared Statements  
 
-Explanation:
-PHP generators allow functions to produce a sequence of values lazily, without building an entire array in memory.  
-When the function encounters a yield statement it returns the current value and pauses its execution state.  
-On the next iteration the function resumes right after the previous yield, preserving local variables.  
-Generators are ideal for processing large data sets, reading files line‑by‑line, or streaming results from a database.  
-They improve performance and reduce memory consumption compared to returning full collections.
+Explanation:  
+PDO (PHP Data Objects) provides a consistent interface for accessing databases in PHP.  
+Prepared statements separate SQL code from data, preventing SQL injection attacks.  
+They allow the database engine to compile the query once and reuse it with different parameters, improving performance.  
+Placeholders (named or positional) are used in the SQL, and values are bound before execution.  
+If an error occurs, PDO can throw exceptions, making debugging easier.  
 
-Code Example (with comments):
+Code example:  
+
 <?php
-// A simple generator that yields numbers from 1 to $limit
-function rangeGenerator(int $limit): Generator
-{
-    for ($i = 1; $i <= $limit; $i++) {
-        // Yield the current number and pause execution
-        yield $i;
-    }
+// Create a new PDO instance for a MySQL database
+$dsn = 'mysql:host=localhost;dbname=example_db;charset=utf8mb4';
+$username = 'db_user';
+$password = 'db_pass';
+$options = [
+    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, // Throw exceptions on errors
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, // Fetch results as associative arrays
+];
+
+try {
+    $pdo = new PDO($dsn, $username, $password, $options);
+} catch (PDOException $e) {
+    // Handle connection errors
+    die('Connection failed: ' . $e->getMessage());
 }
 
-// Using the generator
-$gen = rangeGenerator(5);   // creates a Generator object, no numbers are produced yet
+// Prepare an INSERT statement with named placeholders
+$sql = 'INSERT INTO users (username, email, created_at) VALUES (:username, :email, NOW())';
+$stmt = $pdo->prepare($sql);
 
-foreach ($gen as $number) {
-    // Each iteration resumes the function and gets the next yielded value
-    echo "Number: $number\n";
+// Bind values to the placeholders
+$stmt->bindValue(':username', 'johndoe', PDO::PARAM_STR);
+$stmt->bindValue(':email', 'johndoe@example.com', PDO::PARAM_STR);
+
+// Execute the prepared statement
+if ($stmt->execute()) {
+    echo 'New user inserted with ID: ' . $pdo->lastInsertId();
+} else {
+    echo 'Insert failed.';
 }
-
-// Output:
-// Number: 1
-// Number: 2
-// Number: 3
-// Number: 4
-// Number: 5
 ?>
 */
 
 /* Laravel
-Topic: Laravel Job Queues (Dispatching Jobs)
+Topic: Service Container and Dependency Injection in Laravel
 
 Explanation:
-Laravel's queue system allows time‑consuming tasks to run in the background, keeping HTTP responses fast.  
-A job is a plain PHP class that contains a handle method where the actual work is performed.  
-Jobs can be sent to different queue drivers (database, Redis, SQS, etc.) without changing the job code.  
-Dependencies such as services or models are injected through the job’s constructor for easy testing.  
-You dispatch a job using the static dispatch method or the global dispatch() helper.  
-Workers listen to the queue and execute jobs when they become available, typically started with php artisan queue:work.
+The Laravel service container is a powerful tool that manages class dependencies and performs automatic resolution of objects. It allows you to bind abstractions (interfaces) to concrete implementations, making it easy to swap components without changing the consuming code. When a class is resolved through the container, Laravel injects the required dependencies into its constructor. This promotes loose coupling, improves testability, and simplifies configuration of complex services. Using the container directly or via type‑hinting in controller methods leverages Laravel’s automatic injection capabilities.
 
-Code Example (Job class and dispatching):
+Code example (binding an interface and resolving it via a controller):
 
 <?php
-namespace App\Jobs;
+namespace App\Providers;
 
-use App\Models\Report;
-use App\Services\ReportGenerator;
-use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Foundation\Bus\Dispatchable;
-use Illuminate\Queue\InteractsWithQueue;
-use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\ServiceProvider;
+use App\Contracts\PaymentGateway;
+use App\Services\StripeGateway;
 
-/**
- * GenerateReportJob handles the creation of a heavy PDF report in the background.
- */
-class GenerateReportJob implements ShouldQueue
+class AppServiceProvider extends ServiceProvider
 {
-    use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
-
-    protected $reportId;
-
-    /**
-     * Receive the identifier of the report to generate.
-     *
-     * @param  int  $reportId
-     * @return void
-     */
-    public function __construct(int $reportId)
+    public function register()
     {
-        $this->reportId = $reportId;
-    }
-
-    /**
-     * Execute the job.
-     *
-     * @param  ReportGenerator  $generator  // injected automatically by the service container
-     * @return void
-     */
-    public function handle(ReportGenerator $generator)
-    {
-        $report = Report::findOrFail($this->reportId);
-        // Generate the heavy PDF file
-        $pdfPath = $generator->createPdf($report);
-        // Update the report record with the file location
-        $report->update(['file_path' => $pdfPath, 'status' => 'completed']);
+        // Bind the PaymentGateway contract to the StripeGateway implementation
+        $this->app->bind(PaymentGateway::class, function ($app) {
+            // You could retrieve configuration values here if needed
+            $apiKey = config('services.stripe.secret');
+            return new StripeGateway($apiKey);
+        });
     }
 }
+?>
 
-// Somewhere in a controller or service where you need to start the report generation
-use App\Jobs\GenerateReportJob;
+<?php
+namespace App\Contracts;
 
-// Create a new report record (simplified)
-$report = Report::create(['title' => 'Monthly Sales', 'status' => 'pending']);
+interface PaymentGateway
+{
+    public function charge(float $amount, string $currency, array $metadata = []): bool;
+}
+?>
 
-// Dispatch the job to the default queue
-GenerateReportJob::dispatch($report->id);
+<?php
+namespace App\Services;
 
-// Alternatively, using the helper function
-dispatch(new GenerateReportJob($report->id));
+use App\Contracts\PaymentGateway;
+use Stripe\StripeClient;
+
+class StripeGateway implements PaymentGateway
+{
+    protected $stripe;
+
+    public function __construct(string $apiKey)
+    {
+        // Initialise the Stripe client with the provided API key
+        $this->stripe = new StripeClient($apiKey);
+    }
+
+    public function charge(float $amount, string $currency, array $metadata = []): bool
+    {
+        // Perform a charge using Stripe's API
+        $charge = $this->stripe->charges->create([
+            'amount' => (int)($amount * 100), // amount in cents
+            'currency' => $currency,
+            'source' => $metadata['source'] ?? 'tok_visa',
+            'description' => $metadata['description'] ?? 'Laravel Charge',
+        ]);
+
+        return $charge->status === 'succeeded';
+    }
+}
+?>
+
+<?php
+namespace App\Http\Controllers;
+
+use App\Contracts\PaymentGateway;
+use Illuminate\Http\Request;
+
+class PaymentController extends Controller
+{
+    protected $gateway;
+
+    // Laravel automatically injects the concrete implementation bound to PaymentGateway
+    public function __construct(PaymentGateway $gateway)
+    {
+        $this->gateway = $gateway;
+    }
+
+    public function store(Request $request)
+    {
+        $amount = $request->input('amount');
+        $currency = $request->input('currency', 'usd');
+
+        // Use the injected gateway to process the payment
+        $success = $this->gateway->charge($amount, $currency, [
+            'source' => $request->input('stripe_token'),
+            'description' => 'Order #' . $request->input('order_id'),
+        ]);
+
+        return $success
+            ? response()->json(['message' => 'Payment successful'], 200)
+            : response()->json(['message' => 'Payment failed'], 422);
+    }
+}
 ?>
 */
 
 /* MySQL
-Topic: Common Table Expressions (CTEs) and Recursive Queries
+Topic: Prepared Statements in MySQL
 
 Explanation:
-A Common Table Expression (CTE) is a temporary result set that you can reference within a SELECT, INSERT, UPDATE, or DELETE statement. CTEs improve readability by allowing you to define subqueries once and reuse them. They are introduced with the WITH keyword and can be named for easy reference. Recursive CTEs enable hierarchical data processing, such as traversing parent‑child relationships. MySQL 8.0 and later support both non‑recursive and recursive CTEs.
+Prepared statements let you separate SQL code from data values, improving security by preventing SQL injection.  
+They are parsed and compiled once by the server, then can be executed many times with different parameters, which boosts performance for repetitive queries.  
+MySQL supports both server‑side prepared statements (using the PREPARE/EXECUTE syntax) and client‑side ones via APIs such as MySQLi or PDO.  
+Placeholders in the statement are marked with ? (positional) or named markers, and values are bound before execution.  
+Using prepared statements also helps the optimizer generate a better execution plan because the query structure remains constant.  
 
-Code example (MySQL 8.0+):
-WITH RECURSIVE OrgChart AS (                              -- Define the CTE named OrgChart
-    SELECT employee_id, manager_id, employee_name, 1 AS level   -- Anchor member: top‑level employees
-    FROM employees
-    WHERE manager_id IS NULL                                      -- No manager = top of hierarchy
-    UNION ALL
-    SELECT e.employee_id, e.manager_id, e.employee_name, oc.level + 1   -- Recursive member: walk down the tree
-    FROM employees e
-    JOIN OrgChart oc ON e.manager_id = oc.employee_id
-)
-SELECT employee_id, manager_id, employee_name, level
-FROM OrgChart
-ORDER BY level, manager_id;                                   -- Result shows hierarchy with level numbers.
+Code example (server‑side PREPARE/EXECUTE):
+-- Define the SQL with a placeholder for the employee ID
+SET @sql = 'SELECT first_name, last_name, salary FROM employees WHERE employee_id = ?';
+
+-- Prepare the statement; MySQL creates a server‑side object named stmt1
+PREPARE stmt1 FROM @sql;
+
+-- Declare a variable to hold the employee ID you want to query
+SET @emp_id = 1024;
+
+-- Execute the prepared statement, substituting the placeholder with @emp_id
+EXECUTE stmt1 USING @emp_id;
+
+-- Deallocate the prepared statement when done to free resources
+DEALLOCATE PREPARE stmt1;
 */
 
 /* JavaScript
-Topic: JavaScript Closures
+Topic: Asynchronous Iteration with Async Generators
 
 Explanation:
-A closure is a function that retains access to its lexical environment even after the outer function has finished executing.  
-It allows the inner function to read or modify variables declared in the outer scope.  
-Closures are created every time a function is defined, not just when it is called.  
-They are useful for data privacy, partial application, and creating function factories.  
-Understanding closures helps avoid common pitfalls with asynchronous code and loops.
+An async generator is a function that can pause execution using the await keyword and yield multiple values over time. It combines the power of promises with the iterator protocol, allowing you to process streams of data that arrive asynchronously (e.g., reading lines from a file, fetching paginated API results). Each call to next() returns a promise that resolves to an object { value, done }. This pattern simplifies handling of asynchronous sequences without nesting callbacks or manually managing state. Async iterators can be consumed with for‑await‑of loops, making the code appear synchronous while still being non‑blocking.
 
-Code example with comments:
-// Outer function creates a private counter variable
-function createCounter() {
-    let count = 0;                     // This variable is scoped to createCounter
-    
-    // Inner function forms a closure over 'count'
-    return function increment(step = 1) {
-        count += step;                 // Can read and modify 'count' even after createCounter returns
-        console.log(`Current count: ${count}`);
-    };
+Code example:
+// Define an async generator that yields numbers with a delay
+async function* delayedNumbers(limit, delayMs) {
+    for (let i = 1; i <= limit; i++) {
+        // Pause for the specified delay before producing the next value
+        await new Promise(resolve => setTimeout(resolve, delayMs));
+        yield i; // Emit the current number
+    }
 }
 
-// Using the closure
-const counterA = createCounter();      // counterA has its own 'count' variable
-counterA();                            // Current count: 1
-counterA(5);                           // Current count: 6
-
-const counterB = createCounter();      // counterB gets a separate 'count' variable
-counterB(2);                           // Current count: 2
-counterA();                            // Current count: 7   (counterA's count is independent)
+// Consume the async generator using a for‑await‑of loop
+(async () => {
+    console.log('Starting to read numbers...');
+    // The loop automatically awaits each yielded promise
+    for await (const num of delayedNumbers(5, 1000)) {
+        console.log('Received:', num); // Logs 1, then 2, … each second
+    }
+    console.log('All numbers processed.');
+})();
 */
 
 /* AI
-Topic: Retrieval-Augmented Generation (RAG) with OpenAI’s Chat Completion API
+Topic: Few‑Shot Prompt Engineering with OpenAI’s ChatCompletion API  
 
-Explanation:
-Retrieval‑augmented generation combines a large language model with a vector store of domain‑specific documents. When a user asks a question, the system first searches the vector store for the most relevant passages, then includes those passages in the prompt sent to the LLM. This approach improves factual accuracy and allows the model to answer queries about proprietary or up‑to‑date information without fine‑tuning. It is especially useful for building Q&A bots, knowledge‑base assistants, or code‑lookup tools. Implementing RAG involves three steps: embedding the documents, performing similarity search at query time, and constructing a prompt that mixes retrieved context with the user’s request.
+Explanation:  
+Few‑shot prompting supplies a small number of example input‑output pairs within the same request, guiding the model toward the desired behavior without fine‑tuning.  
+By structuring the conversation as a list of messages, you can embed demonstrations that illustrate the pattern you expect.  
+The model treats the examples as context, enabling it to generalize to new inputs that follow the same format.  
+This technique works well for classification, data extraction, or transformation tasks where labeled data is scarce.  
+Adjust the temperature and max_tokens to control creativity and output length, respectively.  
 
-Code example (Python, uses openai and FAISS for similarity search):
-import os
-import openai
-import faiss
-import numpy as np
+Code example (Python, using the OpenAI API):  
+import os  
+import openai  
 
-# Set your OpenAI API key
-openai.api_key = os.getenv("OPENAI_API_KEY")
+# Set your OpenAI API key (ensure it is stored securely)  
+openai.api_key = os.getenv("OPENAI_API_KEY")  
 
-# ---------- Step 1: Embed and index documents ----------
-documents = [
-    "Python’s list comprehension provides a concise way to create lists.",
-    "The quicksort algorithm has an average time complexity of O(n log n).",
-    "FAISS is a library for efficient similarity search and clustering of dense vectors."
-]
+# Define a few‑shot prompt as a sequence of messages  
+messages = [  
+    {"role": "system", "content": "You are a helpful assistant that extracts the city name from a given address."},  
+    # Example 1  
+    {"role": "user", "content": "123 Main St, Springfield, IL 62704"},  
+    {"role": "assistant", "content": "Springfield"},  
+    # Example 2  
+    {"role": "user", "content": "456 Oak Avenue, Portland, OR 97201"},  
+    {"role": "assistant", "content": "Portland"},  
+    # New query we want the model to answer  
+    {"role": "user", "content": "789 Pine Road, Austin, TX 78701"}  
+]  
 
-def embed_text(text):
-    # Call OpenAI embedding endpoint (text-embedding-ada-002)
-    response = openai.Embedding.create(input=[text], model="text-embedding-ada-002")
-    return np.array(response['data'][0]['embedding'], dtype='float32')
+response = openai.ChatCompletion.create(  
+    model="gpt-4o-mini",        # Choose a model that supports chat completions  
+    messages=messages,          # Pass the few‑shot prompt  
+    temperature=0.0,            # Low temperature for deterministic extraction  
+    max_tokens=10               # Small token limit since we expect a short answer  
+)  
 
-# Create a matrix of embeddings
-embeddings = np.vstack([embed_text(doc) for doc in documents])
-
-# Build a FAISS index (L2 distance)
-dimension = embeddings.shape[1]
-index = faiss.IndexFlatL2(dimension)
-index.add(embeddings)   # add document vectors to the index
-
-# ---------- Step 2: Retrieve relevant chunks ----------
-def retrieve(query, k=2):
-    q_vec = embed_text(query)
-    distances, indices = index.search(np.array([q_vec]), k)
-    # Return the top‑k documents
-    return [documents[i] for i in indices[0]]
-
-# ---------- Step 3: Construct prompt and call Chat API ----------
-def answer_query(query):
-    context = "\n".join(retrieve(query))
-    prompt = (
-        f"You are an expert assistant. Use the following context to answer the question.\n\n"
-        f"Context:\n{context}\n\n"
-        f"Question: {query}\n"
-        f"Answer:"
-    )
-    response = openai.ChatCompletion.create(
-        model="gpt-4o-mini",
-        messages=[{"role": "user", "content": prompt}],
-        temperature=0.2
-    )
-    return response.choices[0].message.content.strip()
-
-# Example usage
-user_question = "How does list comprehension work in Python?"
-print(answer_query(user_question))
+# Print the extracted city name  
+city = response.choices[0].message.content.strip()  
+print(f"Extracted city: {city}")  
 */
 
